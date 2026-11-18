@@ -710,10 +710,12 @@ class FireStore{
       tasks=next;
       // 아직 서버에 안 올라간 변경이 있으면 "저장 중" 으로 표시 (앱을 닫기 전에 알 수 있게)
       pendingWrites=snap.docs.filter(d=>d.metadata.hasPendingWrites).length;
+      if(!snap.metadata.fromCache)bootMark('synced');   // 상태줄에 시간이 같이 나오게 setStatus 보다 먼저
       if(pendingWrites) setStatus('off',`저장 중 ${pendingWrites}건…`);
       else setStatus(snap.metadata.fromCache?'off':'on', snap.metadata.fromCache?'오프라인 (연결되면 동기화)':'동기화 됨');
       if(persistState.startsWith('fail')) $('statusText').textContent+=' · 오프라인 저장 안 됨';
       onChange();
+      bootMark('shown');
       if(!snap.metadata.fromCache&&!this.indexed){this.indexed=true;this.rebuildAlarmIndex().catch(e=>console.warn('alarm index',e));}
     },err=>{console.error(err);setStatus('err','동기화 오류: '+err.code);});
     this.unsubS=this.sdoc.onSnapshot(doc=>{if(doc.exists){settings={...settings,...doc.data()};onChange();}});
@@ -725,7 +727,27 @@ class FireStore{
 
 /* ───────────── 렌더 ───────────── */
 const $=id=>document.getElementById(id);
-function setStatus(cls,text){const s=$('status');s.className='status '+cls;$('statusText').textContent=text;}
+function setStatus(cls,text){const s=$('status');s.className='status '+cls;$('statusText').textContent=text+(cls==='on'&&BOOT.label?' · '+BOOT.label:'');}
+
+/* 켜지는 시간 재기 (앱을 완전히 닫았다 열 때마다). 상태줄에 "· N초", 상태줄을 누르면 최근 5번.
+   shown = 일정이 화면에 처음 보인 때, synced = 서버 최신본을 처음 받은 때 (둘 다 앱을 연 순간부터) */
+const BOOT={shown:0,synced:0,label:''};
+function bootMark(k){
+  if(BOOT[k])return; BOOT[k]=Math.round(performance.now());
+  if(k!=='synced')return;
+  if(!BOOT.shown)BOOT.shown=BOOT.synced;   // 서버본이 첫 화면이면 (바로 이어서 그려짐) 같은 시각
+  const sec=ms=>(ms/1000).toFixed(1);
+  BOOT.label=sec(BOOT.synced)+'초';
+  try{const a=JSON.parse(localStorage.getItem('worktodo.boottimes')||'[]');
+      a.unshift({at:Date.now(),shown:BOOT.shown,synced:BOOT.synced});localStorage.setItem('worktodo.boottimes',JSON.stringify(a.slice(0,10)));}catch(e){}
+  writeDiag('boot',`화면 ${sec(BOOT.shown)}초 최신 ${sec(BOOT.synced)}초`);
+}
+function showBootTimes(){
+  let a=[];try{a=JSON.parse(localStorage.getItem('worktodo.boottimes')||'[]');}catch(e){}
+  if(!a.length){toast('아직 잰 기록이 없습니다');return;}
+  const sec=ms=>(ms/1000).toFixed(1);
+  toast('켜지는 시간 최근 '+Math.min(5,a.length)+'번 (화면/최신): '+a.slice(0,5).map(r=>sec(r.shown)+'/'+sec(r.synced)).join(', ')+'초',null,6000);
+}
 
 function render(){
   if(drag){renderPending=true;return;}   // 끄는 중엔 미룸 (endDrag 에서 처리)
@@ -1463,12 +1485,13 @@ onSwipe($('listCard'),tg=>selMode||!!drag||!!tg.closest('.grip'),next=>{
 });
 
 let toastT, toastUndoFn=null;
-function toast(msg,undoFn){
+function toast(msg,undoFn,ms){
   const el=$('toast');$('toastText').textContent=msg;
   toastUndoFn=undoFn||null;$('toastUndo').classList.toggle('hidden',!undoFn);
   el.classList.add('show');clearTimeout(toastT);
-  toastT=setTimeout(()=>{el.classList.remove('show');toastUndoFn=null;},undoFn?5000:1600);
+  toastT=setTimeout(()=>{el.classList.remove('show');toastUndoFn=null;},ms||(undoFn?5000:1600));
 }
+$('statusText').onclick=showBootTimes;
 $('toastUndo').onclick=()=>{const f=toastUndoFn;if(!f)return;toastUndoFn=null;f();toast('되돌렸습니다');};
 
 /* ───────────── 기기 진단 기록 (users/{uid}/meta/diag) — 폰에서 무슨 일이 있었는지 PC에서 볼 수 있게 ───────────── */
