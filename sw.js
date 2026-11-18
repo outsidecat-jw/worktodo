@@ -1,6 +1,9 @@
-// 앱 껍데기 캐시 (오프라인에서도 열리게). 네트워크 우선(서버에 새 버전 있는지 매번 확인), 실패 시 캐시.
-// GitHub Pages가 10분 캐시 헤더를 보내므로 cache:'no-cache'로 브라우저 캐시를 건너뛰어야 수정이 바로 반영됨.
-const CACHE = 'worktodo-v6';
+// 앱 껍데기 캐시. 저장본 먼저(켜자마자 열리게) + 뒤에서 서버의 새 파일을 받아 저장본을 바꿈 → 다음에 열 때 새 버전.
+// 화면(html)이 바뀌었으면 페이지에 'updated' 를 알려, 앱을 내려 둘 때 다시 열게 함 (index.html reloadIfUpdated).
+// (예전엔 서버 먼저라 켤 때마다 GitHub 응답을 기다렸음 — 형님 2026-11-18 "켜는 데 2~3초")
+// GitHub Pages가 10분 캐시 헤더를 보내므로 뒤에서 받을 때 cache:'no-cache'로 브라우저 캐시를 건너뜀.
+// 파이어베이스 SDK(gstatic, 주소에 버전이 박혀 안 바뀜)도 여기 보관 — 아이폰이 브라우저 캐시를 자주 비워서.
+const CACHE = 'worktodo-v7';
 const SHELL = ['./', './index.html', './home/', './repeat.js', './holidays.json', './config.js', './manifest.json', './manifest-home.json',
   './icon-192.png', './icon-512.png', './icon-180.png', './icon-home-192.png', './icon-home-512.png', './icon-home-180.png'];
 self.addEventListener('install', e => {
@@ -9,17 +12,36 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
+const SDK_HOST = 'https://www.gstatic.com', SDK_PATH = '/firebasejs/';
+// 새로 받은 것을 저장본으로. 화면(html)이면 예전 저장본과 비교해 바뀌었을 때 페이지에 알림
+async function save(key, res, nav) {
+  const c = await caches.open(CACHE);
+  if (!nav) { await c.put(key, res); return; }
+  const old = await c.match(key);
+  const body = await res.clone().text();
+  await c.put(key, res);
+  if (old && (await old.text()) !== body) {
+    for (const w of await self.clients.matchAll({ type: 'window' })) w.postMessage({ type: 'updated' });
+  }
+}
 self.addEventListener('fetch', e => {
-  const url = new URL(e.request.url);
-  if (e.request.method !== 'GET') return;
-  if (url.origin !== location.origin) return; // firebase 등 외부 요청은 건드리지 않음
-  e.respondWith(
-    fetch(e.request, {cache: 'no-cache'}).then(res => {
-      const copy = res.clone();
-      caches.open(CACHE).then(c => c.put(e.request, copy));
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin === SDK_HOST && url.pathname.startsWith(SDK_PATH)) {   // 파이어베이스 SDK: 저장본 있으면 그것만
+    e.respondWith(caches.match(req).then(hit => hit || fetch(req).then(res => {
+      if (res.ok) { const copy = res.clone(); e.waitUntil(caches.open(CACHE).then(c => c.put(req, copy))); }
       return res;
-    }).catch(() => caches.match(e.request).then(r => r || caches.match('./index.html')))
-  );
+    })));
+    return;
+  }
+  if (url.origin !== location.origin) return; // 그 밖의 외부 요청(파이어베이스 서버, 공휴일 최신본)은 건드리지 않음
+  const nav = req.mode === 'navigate';
+  const key = nav ? url.origin + url.pathname : req;   // 화면은 주소 뒤 ?d=… 를 빼고 보관 (알림으로 열 때도 저장본이 맞게)
+  const net = fetch(req, { cache: 'no-cache' });
+  e.waitUntil(net.then(res => res.ok ? save(key, res.clone(), nav) : null).catch(() => {}));
+  e.respondWith(caches.match(key, { ignoreSearch: nav }).then(hit => hit || net.catch(() =>
+    nav ? caches.match('./index.html') : Response.error())));
 });
 
 // ── 푸시 알림 받기 (서버 send-alarms.js 가 보냄) ──
