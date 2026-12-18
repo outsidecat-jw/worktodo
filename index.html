@@ -243,7 +243,8 @@ body.selmode .app{padding-bottom:180px}
 
 /* 입력 폼 */
 .form label{display:block;font-size:12px;color:var(--sub);margin:12px 0 6px}
-.form input[type=text],.form input[type=date]{width:100%;border:0;background:#f2f2f4;border-radius:12px;padding:13px 14px;font-size:16px;outline:none;-webkit-appearance:none;appearance:none;color:var(--text)}
+.form input[type=text],.form input[type=date],.form textarea{width:100%;border:0;background:#f2f2f4;border-radius:12px;padding:13px 14px;font-size:16px;outline:none;-webkit-appearance:none;appearance:none;color:var(--text)}
+.form textarea{display:block;font-family:inherit;line-height:1.35;resize:none;overflow:hidden}
 .form input[type=date]{min-height:48px}
 .form .seg{display:flex;gap:6px;flex-wrap:wrap}
 .form .seg button{padding:8px 12px;border-radius:20px;background:#f2f2f4;font-size:13px;font-weight:600;color:var(--chipText)}
@@ -459,7 +460,7 @@ body.selmode .app{padding-bottom:180px}
   </div>
   <div class="form">
     <label>내용</label>
-    <input type="text" id="fTitle" placeholder="무엇을 할까요?" maxlength="200">
+    <textarea id="fTitle" rows="1" placeholder="무엇을 할까요?" maxlength="200" enterkeyhint="done"></textarea>
     <label>부제목 <span class="opt">(선택 · 제목 아래 작은 글씨로 항상 표시)</span></label>
     <input type="text" id="fNote" placeholder="담당자, 연락처, 조건 등" maxlength="300">
     <label>우선순위</label>
@@ -1451,12 +1452,16 @@ function openEdit(t,focusRepeat,archivedMode){
   setPrioUI(t?priOf(t):'red');
   setRepeatUI(t&&t.repeat?t.repeat:null);
   show('editSheet');
-  if(!focusRepeat) $('fTitle').focus();
+  fitTitle();requestAnimationFrame(fitTitle);
+  if(!focusRepeat){const f=$('fTitle');f.focus();f.setSelectionRange(f.value.length,f.value.length);}
 }
+// 내용 칸: 글이 길면 줄을 바꿔 전부 보이게 칸 높이를 늘림(줄바꿈 글자는 안 넣음)
+function fitTitle(){const f=$('fTitle');f.style.height='auto';f.style.height=f.scrollHeight+'px';}
+$('fTitle').oninput=()=>{const f=$('fTitle');if(/[\r\n]/.test(f.value)){const p=f.selectionStart;f.value=f.value.replace(/[\r\n]+/g,' ');f.setSelectionRange(p,p);}fitTitle();};
 $('addBtn').onclick=()=>openEdit(null);
 $('fCancel').onclick=hide; $('fCancel2').onclick=hide;
 $('fSave2').onclick=()=>$('fSave').click();
-$('fTitle').onkeydown=e=>{if(e.key==='Enter')$('fSave').click();};
+$('fTitle').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();$('fSave').click();}};
 $('fSave').onclick=()=>{
   const title=$('fTitle').value.trim(), date=$('fDate').value, note=$('fNote').value.trim(), time=$('fTime').value||null;
   if(!title){$('fTitle').focus();return;}
