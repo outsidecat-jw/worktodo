@@ -1579,6 +1579,9 @@ if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('messag
 });
 function reloadIfUpdated(justOpened){   // 저장 안 된 변경·열린 입력 창(쓰던 글)이 있으면 다음 기회에
   if(!updateReady||pendingWrites||drag||document.querySelector('.sheet.show'))return;
+  if(toastUndoFn)return;   // [되돌리기] 알림이 떠 있는 동안은 안 엶(지운 것을 되돌릴 수 있게)
+  if($('email').value||$('pw').value)return;   // 로그인 칸에 치던 글이 지워지지 않게
+  const ae=document.activeElement;if(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))return;   // 시트 밖 입력 칸에 쓰는 중
   if(justOpened){   // 방금 새 버전으로 다시 열었는데 또 알림이 오면(혹시 모를 되풀이) 이번엔 안 엶
     const last=+sessionStorage.getItem('wtUpdReload')||0;
     if(Date.now()-last<60000)return;
