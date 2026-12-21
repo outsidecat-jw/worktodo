@@ -24,6 +24,16 @@ async function save(key, res, nav) {
     for (const w of await self.clients.matchAll({ type: 'window' })) w.postMessage({ type: 'updated' });
   }
 }
+// 화면이 뜬 뒤 페이지가 보내는 "새 화면 확인" — 그 페이지 주소(/worktodo/ 또는 /worktodo/home/)를 일반 요청으로 다시 받아 저장·비교
+// (PC 크롬 앱은 켤 때의 화면 열기에서 아래 fetch 처리의 새 화면 받기가 저장되지 않음 — 2026-12-21 재현)
+self.addEventListener('message', e => {
+  if (!(e.data && e.data.type === 'check') || !e.source || !e.source.url) return;
+  const u = new URL(e.source.url);
+  if (u.origin !== location.origin) return;
+  const key = u.origin + u.pathname;
+  e.waitUntil(fetch(key, { cache: 'no-cache', credentials: 'same-origin' })
+    .then(res => res.ok && res.type === 'basic' ? save(key, res, true) : null).catch(() => {}));
+});
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
